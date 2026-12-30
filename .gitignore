@@ -1,0 +1,21 @@
+# 避免把本地订单截图/实物照片推到云端仓库（保护个人隐私）
+*.jpg
+*.jpeg
+*.png
+
+# Flutter / Dart 构建产物与本地缓存
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/android/.gradle/
+app/android/local.properties
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Flutter/ephemeral/
+app/macos/Flutter/ephemeral/
+app/linux/flutter/ephemeral/
+app/windows/flutter/ephemeral/
+*.iml
+.idea/
+.DS_Store

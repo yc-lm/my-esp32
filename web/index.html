@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>蓝牙开关控制器</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #18181b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #d97706;
+      --primary-soft: #fef3c7;
+      --ok: #16a34a;
+      --danger: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --border: #334155;
+        --primary: #f59e0b;
+        --primary-soft: #451a03;
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px 16px 36px;
+      max-width: 480px;
+      margin-inline: auto;
+    }
+    h1 { font-size: 20px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--border);
+      color: var(--text);
+    }
+    .badge.ok { background: #dcfce7; color: #166534; }
+    .badge.warn { background: #fef3c7; color: #92400e; }
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-big {
+      flex: 1;
+      height: 76px;
+      font-size: 20px;
+      border-radius: 16px;
+    }
+    .btn-off { background: var(--border); color: var(--text); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { flex: 1; padding: 9px; background: var(--card); border: 1px solid var(--border); color: var(--muted); border-radius: 12px; }
+    .tab.active { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+    .status-box { text-align: center; padding: 24px 10px; }
+    .bulb { font-size: 56px; line-height: 1; margin-bottom: 8px; }
+    .state-text { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+    .alert {
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      display: none;
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .alert.show { display: block; }
+    .slider-item { margin-bottom: 14px; }
+    .slider-item input[type="range"] { width: 100%; margin-top: 6px; accent-color: var(--primary); }
+    input[type="password"], input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+      letter-spacing: 3px;
+    }
+    .hidden { display: none; }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <h1>
+    <span>蓝牙开关控制器</span>
+    <span id="connBadge" class="badge">未连接</span>
+  </h1>
+
+  <!-- 连接与 PIN 卡片 -->
+  <div class="card">
+    <div class="row">
+      <div>
+        <div style="font-weight:700;" id="devName">LightSwitch-C3</div>
+        <div class="muted" id="authText">首次连接请输入 6 位密码（手机本地自动记住）</div>
+      </div>
+      <button id="btnConn" class="btn-primary">连接蓝牙</button>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="输入 6 位密码" />
+      <button id="btnAuth" class="btn-outline" style="white-space:nowrap;" disabled>验证</button>
+    </div>
+  </div>
+
+  <div id="alertBox" class="alert"></div>
+
+  <!-- 顶部切换 -->
+  <div class="tabs">
+    <button id="tabCtrl" class="tab active">开关控制</button>
+    <button id="tabCal" class="tab">角度校准 & 改密</button>
+  </div>
+
+  <!-- 主控页 -->
+  <div id="panelCtrl">
+    <div class="card status-box">
+      <div id="bulbIcon" class="bulb">💡</div>
+      <div id="stateText" class="state-text">状态未知</div>
+      <div id="cfgSummary" class="muted">开 125° · 关 55° · 中位 90° · 400ms</div>
+    </div>
+
+    <div class="row" style="margin-bottom:10px;">
+      <button id="btnOn" class="btn-primary btn-big" disabled>开灯</button>
+      <button id="btnOff" class="btn-off btn-big" disabled>关灯</button>
+    </div>
+    <button id="btnMid" class="btn-outline" style="width:100%; height:46px;" disabled>摇臂归中位</button>
+  </div>
+
+  <!-- 校准与改密页 -->
+  <div id="panelCal" class="hidden">
+    <div class="card">
+      <div class="slider-item">
+        <div class="row">
+          <span>开灯角度：<strong id="valOn">125°</strong></span>
+          <button class="btn-outline" data-test="on" disabled>试转</button>
+        </div>
+        <input id="slOn" type="range" min="10" max="170" value="125" />
+      </div>
+      <div class="slider-item">
+        <div class="row">
+          <span>关灯角度：<strong id="valOff">55°</strong></span>
+          <button class="btn-outline" data-test="off" disabled>试转</button>
+        </div>
+        <input id="slOff" type="range" min="10" max="170" value="55" />
+      </div>
+      <div class="slider-item">
+        <div class="row">
+          <span>中位角度：<strong id="valMid">90°</strong></span>
+          <button class="btn-outline" data-test="mid" disabled>试转</button>
+        </div>
+        <input id="slMid" type="range" min="10" max="170" value="90" />
+      </div>
+      <div class="slider-item">
+        <div class="row">
+          <span>按压时长：<strong id="valMs">400 ms</strong></span>
+        </div>
+        <input id="slMs" type="range" min="150" max="1500" step="50" value="400" />
+      </div>
+      <button id="btnSaveCfg" class="btn-primary" style="width:100%; height:46px;" disabled>保存角度到设备</button>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700; margin-bottom:8px;">修改设备 6 位蓝牙密码</div>
+      <div class="row">
+        <input id="newPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="输入新 6 位数字密码" />
+        <button id="btnSetPin" class="btn-outline" style="white-space:nowrap;" disabled>修改</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+    const CMD_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+    const CFG_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a9';
+    const STATE_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26aa';
+    const PIN_KEY = 'light_switch_pin';
+
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+
+    let device = null;
+    let cmdChar = null;
+    let cfgChar = null;
+    let stateChar = null;
+    let connected = false;
+    let authed = false;
+    let busy = false;
+    let powerState = 'UNKNOWN';
+
+    const $ = (id) => document.getElementById(id);
+    const pinInput = $('pinInput');
+    pinInput.value = localStorage.getItem(PIN_KEY) || '';
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function setAlert(msg) {
+      const el = $('alertBox');
+      if (msg) {
+        el.textContent = msg;
+        el.classList.add('show');
+      } else {
+        el.classList.remove('show');
+      }
+    }
+
+    function syncUI() {
+      const badge = $('connBadge');
+      if (!connected) {
+        badge.textContent = '未连接';
+        badge.className = 'badge';
+        $('btnConn').textContent = '连接蓝牙';
+        $('authText').textContent = '请点击右侧连接按钮';
+      } else if (!authed) {
+        badge.textContent = '待验证密码';
+        badge.className = 'badge warn';
+        $('btnConn').textContent = '断开';
+        $('authText').textContent = '已连接，请输入 6 位密码验证';
+      } else {
+        badge.textContent = '已连接';
+        badge.className = 'badge ok';
+        $('btnConn').textContent = '断开';
+        $('authText').textContent = '密码验证通过，可正常控制';
+      }
+
+      $('btnAuth').disabled = !connected;
+      const canCtrl = connected && authed && !busy;
+      $('btnOn').disabled = !canCtrl;
+      $('btnOff').disabled = !canCtrl;
+      $('btnMid').disabled = !canCtrl;
+      $('btnSaveCfg').disabled = !(connected && authed);
+      $('btnSetPin').disabled = !(connected && authed);
+      document.querySelectorAll('[data-test]').forEach(b => b.disabled = !canCtrl);
+
+      $('stateText').textContent = busy
+        ? '舵机动作中...'
+        : (powerState === 'ON' ? '已开灯' : powerState === 'OFF' ? '已关灯' : '状态未知');
+      $('bulbIcon').style.opacity = powerState === 'ON' ? '1' : '0.35';
+      $('cfgSummary').textContent = `开 ${$('slOn').value}° · 关 ${$('slOff').value}° · 中位 ${$('slMid').value}° · ${$('slMs').value}ms`;
+    }
+
+    function applyStateJson(text) {
+      try {
+        const data = JSON.parse(text);
+        powerState = (data.state || 'UNKNOWN').toUpperCase();
+        busy = data.busy === true;
+        authed = data.auth === true;
+        const err = data.err || '';
+        if (err === 'BAD_PIN') setAlert('密码错误，请重新输入 6 位密码');
+        else if (err === 'LOCKED') setAlert('密码连续错误次数过多，已锁定 10 秒');
+        else if (err === 'AUTH_REQUIRED') setAlert('请先完成 6 位密码验证');
+        else if (err === 'PIN_UPDATED') {
+          setAlert('');
+          showToast('设备 6 位密码已更新并保存');
+        } else if (err === 'BAD_PIN_FORMAT') setAlert('新密码必须是 6 位纯数字');
+        else setAlert('');
+      } catch (_) {}
+      syncUI();
+    }
+
+    function applyConfigJson(text) {
+      try {
+        const cfg = JSON.parse(text);
+        if (cfg.on != null) { $('slOn').value = cfg.on; $('valOn').textContent = cfg.on + '°'; }
+        if (cfg.off != null) { $('slOff').value = cfg.off; $('valOff').textContent = cfg.off + '°'; }
+        if (cfg.mid != null) { $('slMid').value = cfg.mid; $('valMid').textContent = cfg.mid + '°'; }
+        if (cfg.ms != null) { $('slMs').value = cfg.ms; $('valMs').textContent = cfg.ms + ' ms'; }
+      } catch (_) {}
+      syncUI();
+    }
+
+    async function sendCmd(cmd) {
+      if (!cmdChar) return;
+      await cmdChar.writeValue(enc.encode(cmd));
+    }
+
+    async function authenticate() {
+      const pin = pinInput.value.trim();
+      if (!/^\d{6}$/.test(pin)) {
+        setAlert('请输入 6 位纯数字密码');
+        return;
+      }
+      localStorage.setItem(PIN_KEY, pin);
+      setAlert('');
+      await sendCmd('AUTH:' + pin);
+    }
+
+    async function connectBle() {
+      if (!navigator.bluetooth) {
+        setAlert('当前浏览器不支持 Web Bluetooth，请使用 iPhone 的 Bluefy 浏览器或电脑 Chrome 打开。');
+        return;
+      }
+      setAlert('');
+      try {
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'LightSwitch' }, { services: [SERVICE_UUID] }],
+          optionalServices: [SERVICE_UUID],
+        });
+        device.addEventListener('gattserverdisconnected', () => {
+          connected = false;
+          authed = false;
+          busy = false;
+          cmdChar = cfgChar = stateChar = null;
+          syncUI();
+          showToast('蓝牙已断开');
+        });
+        $('devName').textContent = device.name || 'LightSwitch-C3';
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        cmdChar = await service.getCharacteristic(CMD_UUID);
+        cfgChar = await service.getCharacteristic(CFG_UUID);
+        stateChar = await service.getCharacteristic(STATE_UUID);
+
+        await stateChar.startNotifications();
+        stateChar.addEventListener('characteristicvaluechanged', (e) => {
+          applyStateJson(dec.decode(e.target.value));
+        });
+
+        const cfgVal = await cfgChar.readValue();
+        applyConfigJson(dec.decode(cfgVal));
+
+        const stVal = await stateChar.readValue();
+        applyStateJson(dec.decode(stVal));
+
+        connected = true;
+        syncUI();
+        if (/^\d{6}$/.test(pinInput.value.trim())) {
+          await authenticate();
+        } else {
+          setAlert('请输入 6 位密码并点击“验证”');
+        }
+      } catch (err) {
+        if (err && err.name !== 'NotFoundError') {
+          setAlert('连接失败：' + err.message);
+        }
+      }
+    }
+
+    $('btnConn').addEventListener('click', () => {
+      if (connected && device && device.gatt.connected) {
+        device.gatt.disconnect();
+      } else {
+        connectBle();
+      }
+    });
+    $('btnAuth').addEventListener('click', authenticate);
+    $('btnOn').addEventListener('click', () => sendCmd('ON'));
+    $('btnOff').addEventListener('click', () => sendCmd('OFF'));
+    $('btnMid').addEventListener('click', () => sendCmd('MID'));
+
+    $('slOn').addEventListener('input', (e) => { $('valOn').textContent = e.target.value + '°'; syncUI(); });
+    $('slOff').addEventListener('input', (e) => { $('valOff').textContent = e.target.value + '°'; syncUI(); });
+    $('slMid').addEventListener('input', (e) => { $('valMid').textContent = e.target.value + '°'; syncUI(); });
+    $('slMs').addEventListener('input', (e) => { $('valMs').textContent = e.target.value + ' ms'; syncUI(); });
+
+    document.querySelectorAll('[data-test]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.test;
+        const val = key === 'on' ? $('slOn').value : key === 'off' ? $('slOff').value : $('slMid').value;
+        sendCmd('MOVE:' + val);
+      });
+    });
+
+    $('btnSaveCfg').addEventListener('click', async () => {
+      if (!cfgChar) return;
+      const payload = JSON.stringify({
+        on: Number($('slOn').value),
+        off: Number($('slOff').value),
+        mid: Number($('slMid').value),
+        ms: Number($('slMs').value),
+      });
+      await cfgChar.writeValue(enc.encode(payload));
+      showToast('角度配置已保存到设备');
+    });
+
+    $('btnSetPin').addEventListener('click', async () => {
+      const nextPin = $('newPinInput').value.trim();
+      if (!/^\d{6}$/.test(nextPin)) {
+        setAlert('新密码必须是 6 位纯数字');
+        return;
+      }
+      await sendCmd('SETPIN:' + nextPin);
+      pinInput.value = nextPin;
+      localStorage.setItem(PIN_KEY, nextPin);
+      $('newPinInput').value = '';
+    });
+
+    $('tabCtrl').addEventListener('click', () => {
+      $('tabCtrl').classList.add('active');
+      $('tabCal').classList.remove('active');
+      $('panelCtrl').classList.remove('hidden');
+      $('panelCal').classList.add('hidden');
+    });
+    $('tabCal').addEventListener('click', () => {
+      $('tabCal').classList.add('active');
+      $('tabCtrl').classList.remove('active');
+      $('panelCal').classList.remove('hidden');
+      $('panelCtrl').classList.add('hidden');
+    });
+
+    syncUI();
+  </script>
+</body>
+</html>
